@@ -96,16 +96,8 @@ func activateCmd(ctx context.Context, cmd *cli.Command) error {
 		sdkName := sdkName // Capture loop variable
 
 		g.Go(func() error {
-			// Lookup SDK
-			sdkObj, err := manager.LookupSdk(sdkName)
-			if err != nil {
-				logger.Debugf("SDK %s not found: %v", sdkName, err)
-				return nil // Continue processing other SDKs
-			}
-
-			// Resolve to the highest-priority installed version across scopes
-			toolConfig, scope, sdkVersion, ok := resolveInstalledToolConfig(chain, sdkObj, sdkName)
-			if !ok {
+			sdkObj, toolConfig, scope, sdkVersion := resolveShellTool(manager, chain, sdkName)
+			if sdkObj == nil {
 				return nil
 			}
 

@@ -146,8 +146,31 @@ func installedVersionInEffect(manager *internal.Manager, s sdk.Sdk) (sdk.Version
 	return version, nil
 }
 
+// resolveShellTool avoids loading a Lua plugin when the highest-priority
+// selection leaves the tool to PATH. A lower-priority system selection only
+// applies after checking the installed versions above it.
+func resolveShellTool(manager *internal.Manager, chain env.VfoxTomlChain, name string) (sdk.Sdk, *pathmeta.ToolConfig, env.UseScope, sdk.Version) {
+	configs := chain.GetToolConfigsByPriority(name)
+	if len(configs) == 0 || sdk.Version(configs[0].Config.Version) == sdk.SystemVersion {
+		return nil, nil, env.Global, ""
+	}
+	s, err := manager.LookupSdk(name)
+	if err != nil {
+		logger.Debugf("SDK %s not found: %v", name, err)
+		return nil, nil, env.Global, ""
+	}
+	config, scope, version, ok := firstInstalledToolConfig(configs, s, name)
+	if !ok {
+		return nil, nil, env.Global, ""
+	}
+	return s, config, scope, version
+}
+
 func resolveInstalledToolConfig(chain env.VfoxTomlChain, sdkObj sdk.Sdk, sdkName string) (*pathmeta.ToolConfig, env.UseScope, sdk.Version, bool) {
-	toolConfigs := chain.GetToolConfigsByPriority(sdkName)
+	return firstInstalledToolConfig(chain.GetToolConfigsByPriority(sdkName), sdkObj, sdkName)
+}
+
+func firstInstalledToolConfig(toolConfigs []env.ScopedToolConfig, sdkObj sdk.Sdk, sdkName string) (*pathmeta.ToolConfig, env.UseScope, sdk.Version, bool) {
 	if len(toolConfigs) == 0 {
 		return nil, env.Global, "", false
 	}

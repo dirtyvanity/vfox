@@ -124,3 +124,38 @@ func TestSystemIsNotAVersionName(t *testing.T) {
 	out = f.run(t, "install", "--as", "system", "alpha@1.0.0").mustFail(t, "install --as system alpha@1.0.0").output()
 	mustContain(t, "install --as system alpha@1.0.0", out, "not a usable name")
 }
+
+func TestSystemSelectionSkipsPluginLoad(t *testing.T) {
+	for _, args := range [][]string{{"activate", "bash"}, {"env", "-s", "bash"}} {
+		t.Run(args[0], func(t *testing.T) {
+			f := newCLIFixtureWithoutRegistryGuard(t, false)
+			f.installOnDisk(t, "alpha", "1.0.0", "alphatool")
+			marker := filepath.Join(f.root, "loaded")
+			f.env["ALPHA_LOAD_MARKER"] = marker
+			f.writePlugin(t, "alpha", alphaPlugin+`
+local file = assert(io.open(os.getenv("ALPHA_LOAD_MARKER"), "w"))
+file:write("loaded")
+file:close()
+`)
+			global := filepath.Join(f.userHome, ".vfox.toml")
+			project := filepath.Join(f.work, ".vfox.toml")
+			installed := []byte("[tools]\nalpha = \"1.0.0\"\n")
+			system := []byte("[tools]\nalpha = \"system\"\n")
+
+			must(t, os.WriteFile(global, installed, 0644))
+			must(t, os.WriteFile(project, system, 0644))
+			f.run(t, args...).mustSucceed(t, "project selects system")
+			if exists(marker) {
+				t.Fatal("loaded the alpha plugin even though the project selected system")
+			}
+
+			// A lower-priority system selection must not mask an installed version.
+			must(t, os.WriteFile(global, system, 0644))
+			must(t, os.WriteFile(project, installed, 0644))
+			f.run(t, args...).mustSucceed(t, "project selects installed alpha")
+			if !exists(marker) {
+				t.Fatal("did not load the alpha plugin for the installed project version")
+			}
+		})
+	}
+}
